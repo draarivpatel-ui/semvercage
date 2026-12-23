@@ -25,9 +25,13 @@ The library is designed for security automation, CI gates, package manager wrapp
 
 ## Install
 
+`semvercage` is not on npm yet, so install it from GitHub:
+
 ```sh
-npm install semvercage
+npm install --allow-git=root github:draarivpatel-ui/semvercage
 ```
+
+npm 12 and newer need `--allow-git=root` to install a package from GitHub.
 
 ## Quick start
 
@@ -187,6 +191,8 @@ const policy = createPolicy('strict', {
 ```
 
 ## CLI
+
+The install puts the command in your project, not on your `PATH`. Put `npx --no` in front of it, for example `npx --no semvercage --help`.
 
 ```sh
 semvercage parse 1.2.3
