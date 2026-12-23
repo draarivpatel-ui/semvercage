@@ -9,7 +9,7 @@ export function parseJsonObjectInput(input, errorCode, label, policy) {
       throw new SemverCageError(SEMVERCAGE_ERROR_CODES.INPUT_TOO_LONG, label + ' exceeds the input length bound', { length: input.length, bound: policy.maxInputLength });
     }
     try {
-      value = JSON.parse(input);
+      value = JSON.parse(input.charCodeAt(0) === 0xfeff ? input.slice(1) : input);
     } catch (error) {
       throw new SemverCageError(errorCode, label + ' is not valid JSON', { reason: error.message });
     }
@@ -19,6 +19,8 @@ export function parseJsonObjectInput(input, errorCode, label, policy) {
   }
   return value;
 }
+
+const MAX_KEY_LENGTH = 1024;
 
 function objectContainer(value) {
   if (!Array.isArray(value)) return Object.create(null);
@@ -86,6 +88,16 @@ export function sanitizeObjectTree(root, policy, findings, rootPath = '$') {
       break;
     }
     for (const key of keys) {
+      if (key.length > MAX_KEY_LENGTH) {
+        findings.push(makeFinding(
+          SEMVERCAGE_FINDING_CODES.OBJECT_BREADTH_EXCEEDED,
+          'high',
+          'input object key is longer than the audit bound',
+          'remove the oversized key and regenerate the manifest or lockfile',
+          { path: item.path, length: key.length, bound: MAX_KEY_LENGTH }
+        ));
+        continue;
+      }
       const childPath = item.path + '.' + key;
       if (POLLUTION_KEYS.includes(key)) {
         findings.push(makeFinding(

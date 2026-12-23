@@ -337,7 +337,7 @@ function parseJsonObjectInput(input, errorCode, label, policy) {
       throw new SemverCageError(SEMVERCAGE_ERROR_CODES.INPUT_TOO_LONG, label + ' exceeds the input length bound', { length: input.length, bound: policy.maxInputLength });
     }
     try {
-      value = JSON.parse(input);
+      value = JSON.parse(input.charCodeAt(0) === 0xfeff ? input.slice(1) : input);
     } catch (error) {
       throw new SemverCageError(errorCode, label + ' is not valid JSON', { reason: error.message });
     }
@@ -347,6 +347,8 @@ function parseJsonObjectInput(input, errorCode, label, policy) {
   }
   return value;
 }
+
+const MAX_KEY_LENGTH = 1024;
 
 function objectContainer(value) {
   if (!Array.isArray(value)) return Object.create(null);
@@ -414,6 +416,16 @@ function sanitizeObjectTree(root, policy, findings, rootPath = '$') {
       break;
     }
     for (const key of keys) {
+      if (key.length > MAX_KEY_LENGTH) {
+        findings.push(makeFinding(
+          SEMVERCAGE_FINDING_CODES.OBJECT_BREADTH_EXCEEDED,
+          'high',
+          'input object key is longer than the audit bound',
+          'remove the oversized key and regenerate the manifest or lockfile',
+          { path: item.path, length: key.length, bound: MAX_KEY_LENGTH }
+        ));
+        continue;
+      }
       const childPath = item.path + '.' + key;
       if (POLLUTION_KEYS.includes(key)) {
         findings.push(makeFinding(
@@ -485,13 +497,13 @@ const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   strict: {
     name: 'strict',
     failOn: 'low',
-    maxInputLength: 4096,
+    maxInputLength: 2000000,
     maxRangeLength: 768,
     maxUnions: 8,
     maxComparatorsPerUnion: 12,
     maxTotalComparators: 48,
     maxObjectDepth: 12,
-    maxObjectKeys: 2000,
+    maxObjectKeys: 50000,
     maxIdentifierLength: 48,
     maxVersionLength: 192,
     maxVersionIdentifiers: 24,
@@ -505,13 +517,13 @@ const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   balanced: {
     name: 'balanced',
     failOn: 'medium',
-    maxInputLength: 8192,
+    maxInputLength: 4000000,
     maxRangeLength: 1024,
     maxUnions: 16,
     maxComparatorsPerUnion: 16,
     maxTotalComparators: 64,
     maxObjectDepth: 16,
-    maxObjectKeys: 5000,
+    maxObjectKeys: 100000,
     maxIdentifierLength: 64,
     maxVersionLength: 256,
     maxVersionIdentifiers: 32,
@@ -525,13 +537,13 @@ const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   ci: {
     name: 'ci',
     failOn: 'high',
-    maxInputLength: 8192,
+    maxInputLength: 4000000,
     maxRangeLength: 1024,
     maxUnions: 12,
     maxComparatorsPerUnion: 16,
     maxTotalComparators: 64,
     maxObjectDepth: 16,
-    maxObjectKeys: 8000,
+    maxObjectKeys: 100000,
     maxIdentifierLength: 64,
     maxVersionLength: 256,
     maxVersionIdentifiers: 32,
@@ -580,7 +592,7 @@ function validHostName(value) {
 
 function validatePositiveInteger(policy, key) {
   const value = policy[key];
-  if (!Number.isSafeInteger(value) || value < 0 || value > 1000000) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > (key === 'maxInputLength' ? 64000000 : 1000000)) {
     throw new SemverCageError(SEMVERCAGE_ERROR_CODES.INVALID_POLICY, 'policy numeric bound is invalid', { key });
   }
 }
@@ -1207,6 +1219,12 @@ function comparatorAllowsPrerelease(comparator, version) {
   return comparator.version.major === version.major && comparator.version.minor === version.minor && comparator.version.patch === version.patch;
 }
 
+function excludesUpperPrerelease(comparator, version) {
+  if (comparator.operator !== 'lt' || version.prerelease.length === 0 || comparator.version.prerelease.length > 0) return false;
+  if (comparator.source[0] === '<' && comparator.source[1] !== '=' && tryParseSemver(comparator.source.slice(1), { maxVersionLength: 8192, maxIdentifierLength: 1024, maxVersionIdentifiers: 512 })) return false;
+  return comparator.version.major === version.major && comparator.version.minor === version.minor && comparator.version.patch === version.patch;
+}
+
 function validParsedRange(range) {
   return Boolean(range && typeof range === 'object' && range.kind === 'SEMVERCAGE_RANGE' && Array.isArray(range.unions));
 }
@@ -1227,6 +1245,10 @@ function satisfies(versionInput, rangeInput, options = {}) {
         break;
       }
       if (comparator.operator === 'any') continue;
+      if (excludesUpperPrerelease(comparator, version)) {
+        unionMatches = false;
+        break;
+      }
       if (!compareForOperator(comparator.operator, version, comparator.version)) {
         unionMatches = false;
         break;
@@ -1264,9 +1286,9 @@ const { SemverCageError } = __semvercageModule2;
 const { resolvePolicy } = __semvercageModule4;
 const { parseRange } = __semvercageModule6;
 const { buildReport, hasControlOrNonAscii, hasCredentialAuthority, makeFinding, redactCredentialAuthority } = __semvercageModule1;
-const REMOTE_GIT_PREFIXES = Object.freeze(['git+http://', 'git+https://', 'git+ssh://', 'git://', 'ssh://']);
+const REMOTE_GIT_PREFIXES = Object.freeze(['git+http://', 'git+https://', 'git+ssh://', 'git+file://', 'git+ftp://', 'git+rsync://', 'git://', 'ssh://']);
 const HOSTING_PREFIXES = Object.freeze(['github:', 'bitbucket:', 'gitlab:', 'gist:']);
-const LOCAL_PREFIXES = Object.freeze(['file:', 'link:', 'portal:']);
+const LOCAL_PREFIXES = Object.freeze(['file:', 'link:', 'portal:', './', '../', '/', '~/']);
 const UNSTABLE_TAGS = Object.freeze(['alpha', 'canary', 'next', 'dev', 'snapshot', 'nightly']);
 const PRERELEASE_TAGS = Object.freeze(['alpha', 'canary', 'beta', 'rc', 'next', 'dev', 'snapshot', 'nightly', 'pre']);
 
@@ -1534,7 +1556,7 @@ function collectSpecifierFindings(packageName, specifier, path, dependencyType, 
     ));
     return findings;
   }
-  const bareHostingShorthand = !lower.includes('://') && !lower.startsWith('@') && lower.indexOf(':') === -1 && lower.includes('/');
+  const bareHostingShorthand = !lower.includes('://') && !lower.startsWith('@') && !lower.split('#', 1)[0].includes(':') && lower.includes('/') && !LOCAL_PREFIXES.some((prefix) => lower.startsWith(prefix));
   if (HOSTING_PREFIXES.some((prefix) => lower.startsWith(prefix)) || lower.startsWith('git@') || bareHostingShorthand) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.SPEC_HOSTING_SHORTHAND,
@@ -1610,7 +1632,7 @@ function collectSpecifierFindings(packageName, specifier, path, dependencyType, 
     ));
     return findings;
   }
-  if (lower === 'latest' || lower === 'next') {
+  if (lower === 'latest' || PRERELEASE_TAGS.includes(lower)) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.SPEC_UNPINNED_DIST_TAG,
       'high',
@@ -1733,7 +1755,42 @@ function auditDependencyField(manifest, field, policy, findings) {
   return count;
 }
 
-function auditOverrideValue(packageName, value, path, field, policy, findings, depth) {
+function versionSelectorIndex(text) {
+  return text.indexOf('@', 1);
+}
+
+function resolutionTarget(pattern) {
+  const segments = pattern.split('/');
+  let target = pattern;
+  for (let index = 0; index < segments.length; index += 1) {
+    if (segments[index] === '**') continue;
+    target = segments[index];
+    if (target.startsWith('@') && index + 1 < segments.length) {
+      index += 1;
+      target += '/' + segments[index];
+    }
+    if (versionSelectorIndex(target) !== -1) break;
+  }
+  return target;
+}
+
+function overrideTarget(key, field, parentName) {
+  if (field === 'overrides' && key === '.' && parentName) return parentName;
+  const target = field === 'resolutions' ? resolutionTarget(key) : key;
+  const selector = versionSelectorIndex(target);
+  return selector === -1 ? target : target.slice(0, selector);
+}
+
+function referencesDirectDependency(manifest, field, value) {
+  if (field !== 'overrides' || value[0] !== '$') return false;
+  const name = value.slice(1);
+  return DEPENDENCY_FIELDS.some((dependencyField) => {
+    const dependencies = manifest[dependencyField];
+    return Boolean(dependencies) && typeof dependencies === 'object' && typeof dependencies[name] === 'string';
+  });
+}
+
+function auditOverrideValue(manifest, packageName, value, path, field, policy, findings, depth) {
   if (depth > 6) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.MANIFEST_INVALID_DEPENDENCY_FIELD,
@@ -1745,12 +1802,16 @@ function auditOverrideValue(packageName, value, path, field, policy, findings, d
     return;
   }
   if (typeof value === 'string') {
+    if (referencesDirectDependency(manifest, field, value)) {
+      findings.push(...collectPackageNameFindings(packageName, path + '.packageName', policy, field));
+      return;
+    }
     findings.push(...collectSpecifierFindings(packageName, value, path, field, policy));
     return;
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const key of Object.keys(value)) {
-      auditOverrideValue(key, value[key], path + '.' + key, field, policy, findings, depth + 1);
+      auditOverrideValue(manifest, overrideTarget(key, field, packageName), value[key], path + '.' + key, field, policy, findings, depth + 1);
     }
     return;
   }
@@ -1779,7 +1840,7 @@ function auditOverrideField(manifest, field, policy, findings) {
   let count = 0;
   for (const key of Object.keys(value)) {
     count += 1;
-    auditOverrideValue(key, value[key], field + '.' + key, field, policy, findings, 0);
+    auditOverrideValue(manifest, overrideTarget(key, field), value[key], field + '.' + key, field, policy, findings, 0);
   }
   return count;
 }
@@ -1854,11 +1915,13 @@ const { tryParseSemver } = __semvercageModule5;
 const { collectPackageNameFindings } = __semvercageModule7;
 const { buildReport, hasControlOrNonAscii, hasCredentialAuthority, makeFinding, redactCredentialAuthority } = __semvercageModule1;
 const INTEGRITY_PROFILES = Object.freeze({
-  sha512: { length: 88, weakness: null },
-  sha384: { length: 64, weakness: 'medium' },
-  sha256: { length: 44, weakness: 'medium' },
-  sha1: { length: 28, weakness: 'high' }
+  sha512: { length: 88, padding: 2, weakness: null },
+  sha384: { length: 64, padding: 0, weakness: 'medium' },
+  sha256: { length: 44, padding: 1, weakness: 'medium' },
+  sha1: { length: 28, padding: 1, weakness: 'high' }
 });
+
+const MAX_LEGACY_PATH_LENGTH = 1024;
 
 function packageNameFromPath(packagePath) {
   const parts = packagePath.split('/');
@@ -1899,14 +1962,18 @@ function collectNpmAliasTargets(lockfile) {
       if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) continue;
       for (const [alias, specifier] of Object.entries(dependencies)) {
         const target = npmAliasTarget(specifier);
-        if (target) aliases[alias] = target;
+        if (target) (aliases[alias] ??= new Set()).add(target);
       }
     }
   }
   return aliases;
 }
 
-function validBase64(text) {
+function isAliasOf(aliases, alias, target) {
+  return aliases[alias] !== undefined && aliases[alias].has(target);
+}
+
+function validBase64(text, padding) {
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
     const alpha = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
@@ -1914,13 +1981,7 @@ function validBase64(text) {
     if (!alpha && !digit && text[index] !== '+' && text[index] !== '/' && text[index] !== '=') return false;
   }
   const firstPadding = text.indexOf('=');
-  if (firstPadding !== -1) {
-    for (let index = firstPadding; index < text.length; index += 1) {
-      if (text[index] !== '=') return false;
-    }
-    if (text.length - firstPadding > 2) return false;
-  }
-  return true;
+  return (firstPadding === -1 ? text.length : firstPadding) === text.length - padding;
 }
 
 function classifyIntegrity(value) {
@@ -1933,8 +1994,8 @@ function classifyIntegrity(value) {
     if (dash <= 0) return { state: 'malformed' };
     const algorithm = token.slice(0, dash);
     const digest = token.slice(dash + 1);
-    const profile = INTEGRITY_PROFILES[algorithm];
-    if (!profile || digest.length !== profile.length || !validBase64(digest)) return { state: 'malformed' };
+    const profile = Object.prototype.hasOwnProperty.call(INTEGRITY_PROFILES, algorithm) ? INTEGRITY_PROFILES[algorithm] : undefined;
+    if (!profile || digest.length !== profile.length || !validBase64(digest, profile.padding)) return { state: 'malformed' };
     if (algorithm === 'sha512') sawSha512 = true;
     if (profile.weakness === 'high') weakest = 'high';
     else if (profile.weakness === 'medium' && weakest !== 'high') weakest = 'medium';
@@ -1991,7 +2052,6 @@ function auditResolvedUrl(resolved, packagePath, policy, findings, propertyPath 
       'regenerate the lockfile against an HTTPS registry endpoint',
       context
     ));
-    return null;
   }
   let url;
   try {
@@ -2005,6 +2065,16 @@ function auditResolvedUrl(resolved, packagePath, policy, findings, propertyPath 
       context
     ));
     return null;
+  }
+  if ((url.username !== '' || url.password !== '') && !hasCredentialAuthority(resolved)) {
+    context.resolved = '<redacted>';
+    findings.push(makeFinding(
+      SEMVERCAGE_FINDING_CODES.LOCKFILE_CREDENTIALS_RESOLVED,
+      'critical',
+      'lockfile resolved URL embeds credentials',
+      'remove credentials and use registry authentication configuration outside the lockfile',
+      context
+    ));
   }
   const host = url.hostname.toLowerCase();
   if (isIpLiteral(host)) {
@@ -2028,15 +2098,31 @@ function auditResolvedUrl(resolved, packagePath, policy, findings, propertyPath 
   return url;
 }
 
+function decodePathname(pathname) {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
+function packagePathMatches(registryPath, packageName) {
+  if (!registryPath.endsWith('/' + packageName)) return false;
+  if (packageName.startsWith('@')) return true;
+  const parent = registryPath.slice(0, registryPath.length - packageName.length - 1);
+  return !parent.slice(parent.lastIndexOf('/') + 1).startsWith('@');
+}
+
 function inspectTarballUrl(url, packageName) {
   if (!url || !packageName) return { recognized: false };
   const baseName = packageName.includes('/') ? packageName.slice(packageName.indexOf('/') + 1) : packageName;
   const marker = '/-/';
-  const markerIndex = url.pathname.lastIndexOf(marker);
+  const pathname = decodePathname(url.pathname);
+  const markerIndex = pathname.lastIndexOf(marker);
   if (markerIndex === -1) return { recognized: false };
-  const fileName = url.pathname.slice(markerIndex + marker.length);
+  const fileName = pathname.slice(markerIndex + marker.length);
   const prefix = baseName + '-';
-  if (!fileName.startsWith(prefix) || !fileName.endsWith('.tgz')) {
+  if (!packagePathMatches(pathname.slice(0, markerIndex), packageName) || !fileName.startsWith(prefix) || !fileName.endsWith('.tgz')) {
     return { recognized: true, packageMismatch: true, fileName, expectedPrefix: prefix };
   }
   const versionText = fileName.slice(prefix.length, fileName.length - 4);
@@ -2047,7 +2133,49 @@ function isLocalEntry(entry) {
   return entry.link === true || (typeof entry.resolved === 'string' && entry.resolved.startsWith('file:'));
 }
 
-function collectLegacyDependencies(dependencies, output, policy) {
+function isLocalResolved(entry) {
+  return entry.resolved.startsWith('file:') || (entry.link === true && !entry.resolved.includes(':'));
+}
+
+function isWorkspaceFolder(packagePath, entry) {
+  return entry.resolved === undefined && !packagePath.toLowerCase().includes('node_modules');
+}
+
+function isLegacyLocalEntry(entry) {
+  return isLocalEntry(entry) || (entry.resolved === undefined && typeof entry.version === 'string' && entry.version.startsWith('file:'));
+}
+
+function legacyVersion(name, entry, aliases) {
+  const target = npmAliasTarget(entry.version);
+  if (target && isAliasOf(aliases, name, target)) return entry.version.slice('npm:'.length + target.length + 1);
+  return entry.version;
+}
+
+function auditTarball(parsedUrl, canonicalName, packageName, packagePath, version, findings, propertyPath) {
+  const parsedEntryVersion = typeof version === 'string' ? tryParseSemver(version) : null;
+  const archive = inspectTarballUrl(parsedUrl, canonicalName);
+  if (archive.recognized && archive.packageMismatch) {
+    findings.push(makeFinding(
+      SEMVERCAGE_FINDING_CODES.LOCKFILE_PACKAGE_NAME_MISMATCH,
+      'high',
+      'lockfile resolved tarball URL belongs to a different package than the node_modules path',
+      'regenerate the lockfile and investigate package substitution before installing',
+      { path: propertyPath, packagePath, inferredName: packageName, tarballFile: archive.fileName }
+    ));
+  } else if (archive.recognized && parsedEntryVersion) {
+    if (!archive.version || archive.version.version !== parsedEntryVersion.version) {
+      findings.push(makeFinding(
+        SEMVERCAGE_FINDING_CODES.LOCKFILE_VERSION_MISMATCH,
+        'high',
+        'lockfile package version does not exactly match the version encoded in its resolved tarball URL',
+        'regenerate the lockfile and investigate registry response substitution',
+        { path: propertyPath, packagePath, entryVersion: version, tarballVersion: archive.version ? archive.version.version : archive.versionText }
+      ));
+    }
+  }
+}
+
+function collectLegacyDependencies(dependencies, output, policy, findings) {
   if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) return;
   const stack = [{ dependencies, basePath: '', depth: 0 }];
   while (stack.length > 0) {
@@ -2058,6 +2186,16 @@ function collectLegacyDependencies(dependencies, output, policy) {
       const packagePath = item.basePath + (item.basePath ? '/node_modules/' : 'node_modules/') + name;
       output.set(packagePath, { name, entry, packagePath });
       if (entry && typeof entry === 'object' && !Array.isArray(entry) && entry.dependencies && typeof entry.dependencies === 'object' && !Array.isArray(entry.dependencies)) {
+        if (packagePath.length > MAX_LEGACY_PATH_LENGTH) {
+          findings.push(makeFinding(
+            SEMVERCAGE_FINDING_CODES.LOCKFILE_INVALID_PACKAGE_ENTRY,
+            'high',
+            'legacy lockfile dependency path is longer than the audit bound',
+            'regenerate the lockfile with valid dependency entries',
+            { path: 'dependencies', length: packagePath.length, bound: MAX_LEGACY_PATH_LENGTH }
+          ));
+          continue;
+        }
         stack.push({ dependencies: entry.dependencies, basePath: packagePath, depth: item.depth + 1 });
       }
     }
@@ -2098,10 +2236,11 @@ function auditIntegrity(entry, packagePath, findings, policy, propertyPath = 'pa
   }
 }
 
-function compareLegacyConsistency(item, entry, current, findings) {
+function compareLegacyConsistency(item, entry, version, current, findings) {
   const context = { path: 'dependencies.' + item.name, packagePath: item.packagePath };
-  if (typeof entry.version === 'string' || typeof current.version === 'string') {
-    if (entry.version !== current.version) {
+  const bothLocal = isLegacyLocalEntry(entry) && isLocalEntry(current);
+  if (!bothLocal && (typeof version === 'string' || typeof current.version === 'string')) {
+    if (version !== current.version) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_VERSION_MISMATCH,
         'high',
@@ -2140,7 +2279,7 @@ function compareLegacyConsistency(item, entry, current, findings) {
   }
 }
 
-function auditLegacyEntries(lockfile, packages, policy, findings, installScriptPaths) {
+function auditLegacyEntries(lockfile, packages, npmAliasTargets, policy, findings, installScriptPaths) {
   if (lockfile.dependencies === undefined) return;
   if (!lockfile.dependencies || typeof lockfile.dependencies !== 'object' || Array.isArray(lockfile.dependencies)) {
     findings.push(makeFinding(
@@ -2153,7 +2292,7 @@ function auditLegacyEntries(lockfile, packages, policy, findings, installScriptP
     return;
   }
   const legacy = new Map();
-  collectLegacyDependencies(lockfile.dependencies, legacy, policy);
+  collectLegacyDependencies(lockfile.dependencies, legacy, policy, findings);
   for (const item of legacy.values()) {
     const entry = item.entry;
     const legacyPath = 'dependencies.' + item.packagePath;
@@ -2168,7 +2307,9 @@ function auditLegacyEntries(lockfile, packages, policy, findings, installScriptP
       continue;
     }
     findings.push(...collectPackageNameFindings(item.name, legacyPath + '.packageName', policy));
-    if (typeof entry.version !== 'string' || !tryParseSemver(entry.version)) {
+    const localEntry = isLegacyLocalEntry(entry);
+    const version = legacyVersion(item.name, entry, npmAliasTargets);
+    if (!localEntry && (typeof version !== 'string' || !tryParseSemver(version))) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_INVALID_VERSION,
         'high',
@@ -2187,9 +2328,9 @@ function auditLegacyEntries(lockfile, packages, policy, findings, installScriptP
         { path: legacyPath + '.hasInstallScript', packagePath: item.packagePath }
       ));
     }
-    const localEntry = isLocalEntry(entry);
+    let parsedUrl = null;
     if (typeof entry.resolved === 'string' && entry.resolved.length > 0) {
-      if (!entry.resolved.startsWith('file:')) auditResolvedUrl(entry.resolved, item.packagePath, policy, findings, legacyPath + '.resolved');
+      if (!isLocalResolved(entry)) parsedUrl = auditResolvedUrl(entry.resolved, item.packagePath, policy, findings, legacyPath + '.resolved');
     } else if (!localEntry) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_MISSING_RESOLVED,
@@ -2201,7 +2342,8 @@ function auditLegacyEntries(lockfile, packages, policy, findings, installScriptP
     }
     if (!localEntry) auditIntegrity(entry, item.packagePath, findings, policy, legacyPath + '.integrity');
     const current = packages[item.packagePath];
-    if (current && typeof current === 'object' && !Array.isArray(current)) compareLegacyConsistency(item, entry, current, findings);
+    if (current && typeof current === 'object' && !Array.isArray(current)) compareLegacyConsistency(item, entry, version, current, findings);
+    else auditTarball(parsedUrl, version === entry.version ? item.name : npmAliasTarget(entry.version), item.name, item.packagePath, version, findings, legacyPath + '.resolved');
   }
 }
 
@@ -2252,8 +2394,8 @@ function auditLockfile(input, options = {}) {
     if (packageName) {
       findings.push(...collectPackageNameFindings(packageName, 'packages.' + packagePath + '.packageName', policy));
     }
-    const canonicalPackageName = typeof entry.name === 'string' && npmAliasTargets[packageName] === entry.name ? entry.name : packageName;
-    if (typeof entry.name === 'string' && packageName && entry.name !== packageName && npmAliasTargets[packageName] !== entry.name) {
+    const canonicalPackageName = typeof entry.name === 'string' && isAliasOf(npmAliasTargets, packageName, entry.name) ? entry.name : packageName;
+    if (typeof entry.name === 'string' && packageName && entry.name !== packageName && !isAliasOf(npmAliasTargets, packageName, entry.name)) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_PACKAGE_NAME_MISMATCH,
         'high',
@@ -2262,8 +2404,9 @@ function auditLockfile(input, options = {}) {
         { path: 'packages.' + packagePath + '.name', packagePath, entryName: entry.name, inferredName: packageName }
       ));
     }
-    const parsedEntryVersion = typeof entry.version === 'string' ? tryParseSemver(entry.version) : null;
-    if (!parsedEntryVersion) {
+    const workspaceFolder = isWorkspaceFolder(packagePath, entry);
+    const versionOptional = entry.version === undefined && (entry.link === true || workspaceFolder);
+    if (!versionOptional && (typeof entry.version !== 'string' || !tryParseSemver(entry.version))) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_INVALID_VERSION,
         'high',
@@ -2282,10 +2425,10 @@ function auditLockfile(input, options = {}) {
         { path: 'packages.' + packagePath + '.hasInstallScript', packagePath }
       ));
     }
-    const localEntry = isLocalEntry(entry);
+    const localEntry = isLocalEntry(entry) || workspaceFolder;
     let parsedUrl = null;
     if (typeof entry.resolved === 'string' && entry.resolved.length > 0) {
-      if (!entry.resolved.startsWith('file:')) parsedUrl = auditResolvedUrl(entry.resolved, packagePath, policy, findings);
+      if (!isLocalResolved(entry)) parsedUrl = auditResolvedUrl(entry.resolved, packagePath, policy, findings);
     } else if (!localEntry) {
       findings.push(makeFinding(
         SEMVERCAGE_FINDING_CODES.LOCKFILE_MISSING_RESOLVED,
@@ -2296,28 +2439,9 @@ function auditLockfile(input, options = {}) {
       ));
     }
     if (!localEntry) auditIntegrity(entry, packagePath, findings, policy);
-    const archive = inspectTarballUrl(parsedUrl, canonicalPackageName);
-    if (archive.recognized && archive.packageMismatch) {
-      findings.push(makeFinding(
-        SEMVERCAGE_FINDING_CODES.LOCKFILE_PACKAGE_NAME_MISMATCH,
-        'high',
-        'lockfile resolved tarball filename belongs to a different package than the node_modules path',
-        'regenerate the lockfile and investigate package substitution before installing',
-        { path: 'packages.' + packagePath + '.resolved', packagePath, inferredName: packageName, tarballFile: archive.fileName }
-      ));
-    } else if (archive.recognized && parsedEntryVersion) {
-      if (!archive.version || archive.version.version !== parsedEntryVersion.version) {
-        findings.push(makeFinding(
-          SEMVERCAGE_FINDING_CODES.LOCKFILE_VERSION_MISMATCH,
-          'high',
-          'lockfile package version does not exactly match the version encoded in its resolved tarball URL',
-          'regenerate the lockfile and investigate registry response substitution',
-          { path: 'packages.' + packagePath + '.resolved', packagePath, entryVersion: entry.version, tarballVersion: archive.version ? archive.version.version : archive.versionText }
-        ));
-      }
-    }
+    auditTarball(parsedUrl, canonicalPackageName, packageName, packagePath, entry.version, findings, 'packages.' + packagePath + '.resolved');
   }
-  auditLegacyEntries(lockfile, packages, policy, findings, installScriptPaths);
+  auditLegacyEntries(lockfile, packages, npmAliasTargets, policy, findings, installScriptPaths);
   const installScripts = Array.from(installScriptPaths);
   if (installScripts.length > 1) {
     findings.push(makeFinding(

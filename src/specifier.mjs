@@ -4,9 +4,9 @@ import { resolvePolicy } from './policy.mjs';
 import { parseRange } from './range.mjs';
 import { buildReport, hasControlOrNonAscii, hasCredentialAuthority, makeFinding, redactCredentialAuthority } from './utils.mjs';
 
-const REMOTE_GIT_PREFIXES = Object.freeze(['git+http://', 'git+https://', 'git+ssh://', 'git://', 'ssh://']);
+const REMOTE_GIT_PREFIXES = Object.freeze(['git+http://', 'git+https://', 'git+ssh://', 'git+file://', 'git+ftp://', 'git+rsync://', 'git://', 'ssh://']);
 const HOSTING_PREFIXES = Object.freeze(['github:', 'bitbucket:', 'gitlab:', 'gist:']);
-const LOCAL_PREFIXES = Object.freeze(['file:', 'link:', 'portal:']);
+const LOCAL_PREFIXES = Object.freeze(['file:', 'link:', 'portal:', './', '../', '/', '~/']);
 const UNSTABLE_TAGS = Object.freeze(['alpha', 'canary', 'next', 'dev', 'snapshot', 'nightly']);
 const PRERELEASE_TAGS = Object.freeze(['alpha', 'canary', 'beta', 'rc', 'next', 'dev', 'snapshot', 'nightly', 'pre']);
 
@@ -274,7 +274,7 @@ export function collectSpecifierFindings(packageName, specifier, path, dependenc
     ));
     return findings;
   }
-  const bareHostingShorthand = !lower.includes('://') && !lower.startsWith('@') && lower.indexOf(':') === -1 && lower.includes('/');
+  const bareHostingShorthand = !lower.includes('://') && !lower.startsWith('@') && !lower.split('#', 1)[0].includes(':') && lower.includes('/') && !LOCAL_PREFIXES.some((prefix) => lower.startsWith(prefix));
   if (HOSTING_PREFIXES.some((prefix) => lower.startsWith(prefix)) || lower.startsWith('git@') || bareHostingShorthand) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.SPEC_HOSTING_SHORTHAND,
@@ -350,7 +350,7 @@ export function collectSpecifierFindings(packageName, specifier, path, dependenc
     ));
     return findings;
   }
-  if (lower === 'latest' || lower === 'next') {
+  if (lower === 'latest' || PRERELEASE_TAGS.includes(lower)) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.SPEC_UNPINNED_DIST_TAG,
       'high',

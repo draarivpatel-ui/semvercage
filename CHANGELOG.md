@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- The presets now accept package-lock files of ordinary project size.
+- Tarball URLs are compared with the full package name, including the scope.
+- Workspace entries, npm aliases in v2 summaries, npm override syntax, and Yarn resolution paths no longer produce wrong findings.
+- Integrity values need the exact padding of their digest, and unknown algorithm names are always malformed.
+- Non HTTPS resolved URLs also get the IP literal and registry findings.
+- Local paths, `owner/repo#semver:` specifiers, more git transports, and more distribution tags get their own finding code.
+- `satisfies` with `includePrerelease` keeps prereleases of the next version line out, as npm does.
+- `package.json` and lockfile text may start with a byte order mark.
+
 ### Changed
 
 - TypeScript declarations now type report metadata (`dependencyCount`, `lifecycleScriptCount`, `packageCount`, `installScriptCount`, `packageName`, `specifier`, `dependencyType`, `fromVersion`, `toVersion`, `comparison`) and common finding context fields (`key`, `packagePath`, `depth`, `count`, `bound`).

@@ -16,13 +16,13 @@ export const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   strict: {
     name: 'strict',
     failOn: 'low',
-    maxInputLength: 4096,
+    maxInputLength: 2000000,
     maxRangeLength: 768,
     maxUnions: 8,
     maxComparatorsPerUnion: 12,
     maxTotalComparators: 48,
     maxObjectDepth: 12,
-    maxObjectKeys: 2000,
+    maxObjectKeys: 50000,
     maxIdentifierLength: 48,
     maxVersionLength: 192,
     maxVersionIdentifiers: 24,
@@ -36,13 +36,13 @@ export const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   balanced: {
     name: 'balanced',
     failOn: 'medium',
-    maxInputLength: 8192,
+    maxInputLength: 4000000,
     maxRangeLength: 1024,
     maxUnions: 16,
     maxComparatorsPerUnion: 16,
     maxTotalComparators: 64,
     maxObjectDepth: 16,
-    maxObjectKeys: 5000,
+    maxObjectKeys: 100000,
     maxIdentifierLength: 64,
     maxVersionLength: 256,
     maxVersionIdentifiers: 32,
@@ -56,13 +56,13 @@ export const SEMVERCAGE_POLICY_PRESETS = deepFreeze({
   ci: {
     name: 'ci',
     failOn: 'high',
-    maxInputLength: 8192,
+    maxInputLength: 4000000,
     maxRangeLength: 1024,
     maxUnions: 12,
     maxComparatorsPerUnion: 16,
     maxTotalComparators: 64,
     maxObjectDepth: 16,
-    maxObjectKeys: 8000,
+    maxObjectKeys: 100000,
     maxIdentifierLength: 64,
     maxVersionLength: 256,
     maxVersionIdentifiers: 32,
@@ -111,7 +111,7 @@ function validHostName(value) {
 
 function validatePositiveInteger(policy, key) {
   const value = policy[key];
-  if (!Number.isSafeInteger(value) || value < 0 || value > 1000000) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > (key === 'maxInputLength' ? 64000000 : 1000000)) {
     throw new SemverCageError(SEMVERCAGE_ERROR_CODES.INVALID_POLICY, 'policy numeric bound is invalid', { key });
   }
 }

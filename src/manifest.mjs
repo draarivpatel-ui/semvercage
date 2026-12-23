@@ -25,7 +25,42 @@ function auditDependencyField(manifest, field, policy, findings) {
   return count;
 }
 
-function auditOverrideValue(packageName, value, path, field, policy, findings, depth) {
+function versionSelectorIndex(text) {
+  return text.indexOf('@', 1);
+}
+
+function resolutionTarget(pattern) {
+  const segments = pattern.split('/');
+  let target = pattern;
+  for (let index = 0; index < segments.length; index += 1) {
+    if (segments[index] === '**') continue;
+    target = segments[index];
+    if (target.startsWith('@') && index + 1 < segments.length) {
+      index += 1;
+      target += '/' + segments[index];
+    }
+    if (versionSelectorIndex(target) !== -1) break;
+  }
+  return target;
+}
+
+function overrideTarget(key, field, parentName) {
+  if (field === 'overrides' && key === '.' && parentName) return parentName;
+  const target = field === 'resolutions' ? resolutionTarget(key) : key;
+  const selector = versionSelectorIndex(target);
+  return selector === -1 ? target : target.slice(0, selector);
+}
+
+function referencesDirectDependency(manifest, field, value) {
+  if (field !== 'overrides' || value[0] !== '$') return false;
+  const name = value.slice(1);
+  return DEPENDENCY_FIELDS.some((dependencyField) => {
+    const dependencies = manifest[dependencyField];
+    return Boolean(dependencies) && typeof dependencies === 'object' && typeof dependencies[name] === 'string';
+  });
+}
+
+function auditOverrideValue(manifest, packageName, value, path, field, policy, findings, depth) {
   if (depth > 6) {
     findings.push(makeFinding(
       SEMVERCAGE_FINDING_CODES.MANIFEST_INVALID_DEPENDENCY_FIELD,
@@ -37,12 +72,16 @@ function auditOverrideValue(packageName, value, path, field, policy, findings, d
     return;
   }
   if (typeof value === 'string') {
+    if (referencesDirectDependency(manifest, field, value)) {
+      findings.push(...collectPackageNameFindings(packageName, path + '.packageName', policy, field));
+      return;
+    }
     findings.push(...collectSpecifierFindings(packageName, value, path, field, policy));
     return;
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const key of Object.keys(value)) {
-      auditOverrideValue(key, value[key], path + '.' + key, field, policy, findings, depth + 1);
+      auditOverrideValue(manifest, overrideTarget(key, field, packageName), value[key], path + '.' + key, field, policy, findings, depth + 1);
     }
     return;
   }
@@ -71,7 +110,7 @@ function auditOverrideField(manifest, field, policy, findings) {
   let count = 0;
   for (const key of Object.keys(value)) {
     count += 1;
-    auditOverrideValue(key, value[key], field + '.' + key, field, policy, findings, 0);
+    auditOverrideValue(manifest, overrideTarget(key, field), value[key], field + '.' + key, field, policy, findings, 0);
   }
   return count;
 }

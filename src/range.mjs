@@ -331,6 +331,12 @@ function comparatorAllowsPrerelease(comparator, version) {
   return comparator.version.major === version.major && comparator.version.minor === version.minor && comparator.version.patch === version.patch;
 }
 
+function excludesUpperPrerelease(comparator, version) {
+  if (comparator.operator !== 'lt' || version.prerelease.length === 0 || comparator.version.prerelease.length > 0) return false;
+  if (comparator.source[0] === '<' && comparator.source[1] !== '=' && tryParseSemver(comparator.source.slice(1), { maxVersionLength: 8192, maxIdentifierLength: 1024, maxVersionIdentifiers: 512 })) return false;
+  return comparator.version.major === version.major && comparator.version.minor === version.minor && comparator.version.patch === version.patch;
+}
+
 function validParsedRange(range) {
   return Boolean(range && typeof range === 'object' && range.kind === 'SEMVERCAGE_RANGE' && Array.isArray(range.unions));
 }
@@ -351,6 +357,10 @@ export function satisfies(versionInput, rangeInput, options = {}) {
         break;
       }
       if (comparator.operator === 'any') continue;
+      if (excludesUpperPrerelease(comparator, version)) {
+        unionMatches = false;
+        break;
+      }
       if (!compareForOperator(comparator.operator, version, comparator.version)) {
         unionMatches = false;
         break;
