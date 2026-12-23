@@ -31,7 +31,7 @@ The library is designed for security automation, CI gates, package manager wrapp
 npm install --allow-git=root github:draarivpatel-ui/semvercage
 ```
 
-npm 12 and newer need `--allow-git=root` to install a package from GitHub.
+npm 12 and newer need `--allow-git=root` to install a package from GitHub. Add the line `allow-git=root` to your project's `.npmrc` so later `npm install` and `npm ci` runs work too.
 
 ## Quick start
 
@@ -192,7 +192,7 @@ const policy = createPolicy('strict', {
 
 ## CLI
 
-The install puts the command in your project, not on your `PATH`. Put `npx --no` in front of it, for example `npx --no semvercage --help`.
+The install puts the command in your project, not on your `PATH`. Put `npx --no` in front of it, for example `npx --no semvercage parse 1.2.3`.
 
 ```sh
 semvercage parse 1.2.3
