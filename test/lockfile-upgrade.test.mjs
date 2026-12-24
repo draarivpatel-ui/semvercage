@@ -524,3 +524,31 @@ test('requireHttps false relaxes only the scheme requirement', () => {
   }), { requireHttps: false });
   assert.equal(hasFinding(report, SEMVERCAGE_FINDING_CODES.LOCKFILE_NON_HTTPS_RESOLVED), false);
 });
+
+for (const [alias, target, nested] of [
+  ['@example/alias', 'plain-target', false],
+  ['aliasdep', '@example/target', false],
+  ['@example/alias', '@example/target', true]
+]) {
+  test('transitive npm alias ' + alias + ' resolves to ' + target + (nested ? ' nested' : ' hoisted'), () => {
+    const lockfile = validLock();
+    const parent = 'node_modules/sample-package';
+    lockfile.packages[parent].dependencies = { [alias]: 'npm:' + target + '@1.2.3' };
+    const path = (nested ? parent + '/' : '') + 'node_modules/' + alias;
+    lockfile.packages[path] = {
+      name: target,
+      version: '1.2.3',
+      resolved: 'https://registry.npmjs.org/' + target + '/-/' + target.split('/').pop() + '-1.2.3.tgz',
+      integrity: SHA512
+    };
+    const report = auditLockfile(lockfile);
+    assert.equal(hasFinding(report, SEMVERCAGE_FINDING_CODES.LOCKFILE_PACKAGE_NAME_MISMATCH), false);
+    assert.equal(report.ok, true);
+
+    lockfile.packages[path].name = 'unexpected-target';
+    lockfile.packages[path].resolved = 'https://registry.npmjs.org/unexpected-target/-/unexpected-target-1.2.3.tgz';
+    const mismatch = auditLockfile(lockfile);
+    assert.equal(hasFinding(mismatch, SEMVERCAGE_FINDING_CODES.LOCKFILE_PACKAGE_NAME_MISMATCH, 'high'), true);
+    assert.equal(mismatch.ok, false);
+  });
+}
