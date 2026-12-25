@@ -226,7 +226,10 @@ test('package has zero runtime dependencies and only the pinned fuzz development
 });
 test('package exports ESM CJS and types correctly', () => {
   assert.equal(pkg.exports['.'].import, './src/index.mjs');
-  assert.equal(pkg.exports['.'].require, './dist/cjs/index.cjs');
+  assert.equal(pkg.exports['.'].require.default, './dist/cjs/index.cjs');
+  assert.equal(pkg.exports['.'].require.types, './types/index.d.cts');
+  const types = fs.readFileSync(path.join(root, 'types/index.d.ts'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(root, 'types/index.d.cts'), 'utf8'), types);
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
 });
 test('package requires Node 18 or newer', () => {
