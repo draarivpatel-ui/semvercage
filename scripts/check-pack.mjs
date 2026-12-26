@@ -12,7 +12,7 @@ if (Object.keys(packageJson.dependencies || {}).length !== 0) errors.push('runti
 const devDependencyNames = Object.keys(packageJson.devDependencies || {});
 if (devDependencyNames.length !== 1 || devDependencyNames[0] !== 'fast-check') errors.push('development dependencies are not limited to fast-check');
 if (!packageJson.exports || packageJson.exports['.'].import !== './src/index.mjs') errors.push('ESM export is incorrect');
-if (!packageJson.exports || packageJson.exports['.'].require !== './dist/cjs/index.cjs') errors.push('CJS export is incorrect');
+if (!packageJson.exports || packageJson.exports['.'].require.default !== './dist/cjs/index.cjs') errors.push('CJS export is incorrect');
 if (!packageJson.exports || packageJson.exports['.'].types !== './types/index.d.ts') errors.push('types export is incorrect');
 
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -47,7 +47,7 @@ for (const file of files) {
   if (file.includes('..') || file.startsWith('/')) errors.push('unsafe tarball path: ' + file);
   if (/^(?:test|tests|scripts|\.github)\//.test(file)) errors.push('development file leaked into tarball: ' + file);
 }
-for (const required of ['package.json', 'README.md', 'LICENSE', 'bin/semvercage.mjs', 'src/index.mjs', 'dist/cjs/index.cjs', 'types/index.d.ts']) {
+for (const required of ['package.json', 'README.md', 'LICENSE', 'bin/semvercage.mjs', 'src/index.mjs', 'dist/cjs/index.cjs', 'types/index.d.ts', 'types/index.d.cts']) {
   if (!files.includes(required)) errors.push('required package file missing: ' + required);
 }
 
