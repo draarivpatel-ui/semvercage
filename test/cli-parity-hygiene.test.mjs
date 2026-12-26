@@ -225,7 +225,8 @@ test('package has zero runtime dependencies and only the pinned fuzz development
   assert.match(pkg.devDependencies['fast-check'], /^\d+\.\d+\.\d+$/);
 });
 test('package exports ESM CJS and types correctly', () => {
-  assert.equal(pkg.exports['.'].import, './src/index.mjs');
+  assert.equal(Object.keys(pkg.exports['.'])[0], 'import');
+  assert.equal(pkg.exports['.'].import.default, './src/index.mjs');
   assert.equal(pkg.exports['.'].require.default, './dist/cjs/index.cjs');
   assert.equal(pkg.exports['.'].require.types, './types/index.d.cts');
   const types = fs.readFileSync(path.join(root, 'types/index.d.ts'), 'utf8');
