@@ -70,11 +70,7 @@ if (drift.length > 0) {
   process.exit(1);
 }
 
-const probe = runTsc(['--version']);
-if (probe.error || probe.status !== 0) {
-  console.log('strict type check skipped: tsc is not installed');
-  process.exitCode = 0;
-} else {
+function checkConsumers() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'semvercage-types-'));
   try {
     fs.copyFileSync(path.join(root, 'types', 'index.d.ts'), path.join(scratch, 'index.d.ts'));
@@ -165,7 +161,16 @@ if (probe.error || probe.status !== 0) {
       'console.log(dependencyCount, lifecycleScriptCount, packageCount, installScriptCount, reportedName, reportedSpecifier, reportedType, fromVersion, toVersion, upgradeComparison);',
       'console.log(packageCountText, installScriptsRequired, dependencyCountText, accessorKeyNumber, breadthText, upgradeComparisonText);'
     ].join('\n'), 'utf8');
-    const result = runTsc(['--noEmit', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', 'check.ts'], { cwd: scratch });
+    const fixture = path.join(root, 'test', 'require.cts');
+    const args = ['--noEmit', '--strict', '--target', 'es2022', '--module', 'nodenext',
+      '--moduleResolution', 'nodenext', 'check.ts', isWindows ? `"${fixture}"` : fixture];
+    const probe = runTsc(['--version']);
+    const result = probe.status === 0
+      ? runTsc(args, { cwd: scratch })
+      : spawnSync(isWindows ? 'npm.cmd' : 'npm',
+        ['exec', '--yes', '--package=typescript@5.9.2', '--', 'tsc', ...args],
+        { cwd: scratch, encoding: 'utf8', shell: isWindows });
+    if (result.error) throw result.error;
     if (result.status !== 0) {
       process.stderr.write(result.stderr + result.stdout);
       process.exitCode = 1;
@@ -176,3 +181,5 @@ if (probe.error || probe.status !== 0) {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
+
+checkConsumers();
