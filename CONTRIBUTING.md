@@ -23,7 +23,9 @@ npm test
 node scripts/build-cjs.mjs --check
 node scripts/check-types.mjs
 node scripts/cli-smoke.mjs
-for file in examples/*.mjs; do node "$file"; done
+node examples/basic.mjs
+node examples/lockfile-audit.mjs
+node examples/manifest-audit.mjs
 npm pack --dry-run
 node scripts/check-pack.mjs
 ```
